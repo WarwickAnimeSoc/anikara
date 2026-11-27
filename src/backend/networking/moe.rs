@@ -13,15 +13,17 @@ use std::fmt::Display;
 use std::time::Duration;
 use tokio::sync::oneshot;
 
+#[allow(non_snake_case)]
 #[derive(Debug, Serialize)]
-struct GuestLogin {
+struct Login {
     username: String,
+    password: String,
 }
 
 #[allow(non_snake_case)]
 #[derive(Debug, Serialize)]
 struct LoginForm {
-    body: GuestLogin,
+    body: Login,
     authorization: String,
     onlineAuthorization: String,
 }
@@ -90,10 +92,29 @@ struct ClientPlay {
     pos: i16,
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+struct playKara {
+    kid: String,
+}
+
 #[allow(non_snake_case)]
 #[derive(Debug, Serialize, Deserialize)]
 pub struct PlayForm {
-    body: ClientPlay,
+    body: playKara,
+    authorization: String,
+    onlineAuthorization: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct playerCommand {
+    command: String,
+    options: Option<String>,
+}
+
+#[allow(non_snake_case)]
+#[derive(Debug, Serialize, Deserialize)]
+pub struct CommandForm {
+    body: playerCommand,
     authorization: String,
     onlineAuthorization: String,
 }
@@ -193,19 +214,10 @@ impl EmitFor for Client {
     }
 }
 
-pub async fn auth(config: &KaraConfig) -> Result<[String; 2], EmitForErrors> {
-    let url = &config.karaokemugen.moe_server;
-    let socket = ClientBuilder::new(url)
-        .namespace("/")
-        .on("error", |err, _| {
-            async move { eprintln!("Error: {:#?}", err) }.boxed()
-        })
-        .connect()
-        .await
-        .expect("Connection Failed");
-
-    let auth = GuestLogin {
-        username: "martinmimi".into(),
+pub async fn auth(socket: &Client, config: &KaraConfig) -> Result<[String; 2], EmitForErrors> {
+    let auth = Login {
+        username: config.karaokemugen.username.to_owned(),
+        password: config.karaokemugen.password.to_owned(),
     };
 
     let auth_form = LoginForm {
@@ -215,7 +227,7 @@ pub async fn auth(config: &KaraConfig) -> Result<[String; 2], EmitForErrors> {
     };
 
     let payload = json!(auth_form);
-    let login_response: Vec<LoginResponse> = socket.emit_for("loginGuest", payload).await?;
+    let login_response: Vec<LoginResponse> = socket.emit_for("login", payload).await?;
     println!("Login response: {:?}", login_response);
 
     socket.disconnect().await.expect("Disconnect failed");
@@ -251,15 +263,8 @@ pub async fn client_play(
     config: &KaraConfig,
     ctx: &Context,
     kid: String,
-    plaid: String,
-    pos: i16,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let body = ClientPlay {
-        plaid,
-        requester: ctx.username.to_owned(),
-        kids: vec![kid],
-        pos,
-    };
+    let body = playKara { kid };
     let token = &ctx.auth_token;
     println!("{:?}", token);
     let url = &config.karaokemugen.moe_server;
@@ -279,9 +284,50 @@ pub async fn client_play(
         .await
         .expect("Connection Failed");
 
-    let play_response: Vec<Value> = socket.emit_for("addKaraToPlaylist", payload).await?;
+    let play_response: Vec<Value> = socket.emit_for("playKara", payload).await?;
 
     println!("{:#?}", play_response);
 
     Ok(())
+}
+
+pub async fn command_player(
+    config: &KaraConfig,
+    ctx: &Context,
+    command: String,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let body = playerCommand {
+        command,
+        options: None,
+    };
+    let token = &ctx.auth_token;
+    let url = &config.karaokemugen.moe_server;
+
+    let payload = json!(CommandForm {
+        body: body,
+        authorization: token.to_owned(),
+        onlineAuthorization: String::new(),
+    });
+
+    let socket = ClientBuilder::new(url)
+        .namespace("/")
+        .on("error", |err, _| {
+            async move { eprintln!("Error: {:#?}", err) }.boxed()
+        })
+        .connect()
+        .await
+        .expect("Connection Failed");
+
+    let cmd_response: Vec<Value> = socket.emit_for("sendPlayerCommand", payload).await?;
+
+    println!("{:#?}", cmd_response);
+
+    Ok(())
+}
+
+pub async fn toggle_aot(
+    config: &KaraConfig,
+    ctx: &Context,
+) -> Result<(), Box<dyn std::error::Error>> {
+    command_player(config, ctx, "toggleAlwaysOnTop".to_string()).await
 }

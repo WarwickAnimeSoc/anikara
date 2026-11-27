@@ -1,6 +1,11 @@
 pub mod backend;
 
 use config::{Config, File};
+use futures_util::FutureExt;
+use rust_socketio::{
+    Payload,
+    asynchronous::{Client, ClientBuilder},
+};
 use serde::Deserialize;
 use tokio;
 
@@ -8,6 +13,8 @@ use tokio;
 pub struct MoeConfig {
     pub moe_server: String,
     pub moe_api: String,
+    pub username: String,
+    pub password: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -51,8 +58,17 @@ async fn main() {
     let mut ctx: Context = Context::new();
     let config = load_config().unwrap();
 
+    let socket = ClientBuilder::new(config.karaokemugen.moe_server.to_owned())
+        .namespace("/")
+        .on("error", |err, _| {
+            async move { eprintln!("Error: {:#?}", err) }.boxed()
+        })
+        .connect()
+        .await
+        .expect("Connection Failed");
+
     println!("{:?}", config);
-    let auth_res = backend::networking::moe::auth(&config).await;
+    let auth_res = backend::networking::moe::auth(&socket, &config).await;
     println!("{:#?}", auth_res);
     match auth_res {
         Ok(res) => {
@@ -69,12 +85,14 @@ async fn main() {
 
     println!("{:#?}", search_res);
 
-    backend::networking::moe::client_play(
+    let response = backend::networking::moe::client_play(
         &config,
         &ctx,
-        "554d7847-ac84-41ab-9c21-b02ce0fcb798".to_string(),
-        "1".to_string(),
-        -1,
+        "043a11c0-e0d4-4344-bb2b-194e02b1cc60".to_string(),
     )
     .await;
+
+    println!("{:#?}", response);
+
+    backend::networking::moe::toggle_aot(&config, &ctx).await;
 }

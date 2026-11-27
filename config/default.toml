@@ -1,6 +1,8 @@
 [karaokemugen]
 moe_server = "http://100.111.141.94:1337"
 moe_api = "https://kara.moe/api"
+username = "anikara-rs"
+password = "qwerasdf"
 
 [vocaluxe]
 us_server = ""
